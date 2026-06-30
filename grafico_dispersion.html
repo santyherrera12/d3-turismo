@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Gráfico de dispersión — Turismo en Europa (D3.js)</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+<style>
+  :root{
+    --paper:#FBFAF7;
+    --ink:#1A2024;
+    --muted:#6B7378;
+    --accent:#0E7C7B;
+    --grid:#E4E1DA;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0;background:var(--paper);color:var(--ink);
+    font-family:"Segoe UI",system-ui,-apple-system,Helvetica,Arial,sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:880px;margin:0 auto;padding:28px 24px 36px;}
+  .eyebrow{font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--accent);font-weight:700;margin:0 0 6px;}
+  h1{font-size:26px;line-height:1.15;margin:0 0 6px;font-weight:700;}
+  .sub{font-size:14px;color:var(--muted);margin:0 0 4px;max-width:64ch;}
+  .rule{height:2px;background:var(--ink);margin:14px 0 6px;}
+  svg{width:100%;height:auto;display:block;font-family:inherit;}
+  .axis text{font-size:11px;fill:var(--muted);}
+  .axis path,.axis line{stroke:transparent;}
+  .gridline{stroke:var(--grid);stroke-width:1;}
+  .axis-title{font-size:12px;fill:var(--ink);font-weight:600;}
+  .label{font-size:12px;font-weight:600;fill:var(--ink);paint-order:stroke;stroke:var(--paper);stroke-width:3px;stroke-linejoin:round;}
+  .dot{stroke:#fff;stroke-width:1.2;transition:opacity .15s;}
+  .dot:hover{opacity:.85;cursor:default;}
+  .src{font-size:11px;color:var(--muted);margin-top:10px;}
+  .legend-t{font-size:11px;fill:var(--muted);text-transform:uppercase;letter-spacing:.08em;}
+  .tip{position:fixed;pointer-events:none;opacity:0;transition:opacity .12s;background:var(--ink);color:#fff;padding:9px 11px;border-radius:6px;font-size:12px;line-height:1.5;box-shadow:0 6px 20px rgba(0,0,0,.18);z-index:10;}
+  .tip b{color:#FFD9CC;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <p class="eyebrow">Visualización 2 · Gráfico de dispersión</p>
+  <h1>¿Más turistas significa más ingresos?</h1>
+  <p class="sub">Cada círculo es un país. Eje X: llegadas de turistas (millones). Eje Y: ingresos por turismo (miles de millones €). Tamaño = población. Color = ingresos (codificación <b>redundante</b> con el eje Y).</p>
+  <div class="rule"></div>
+  <svg id="chart" viewBox="0 0 860 600" role="img" aria-label="Gráfico de dispersión turismo europeo"></svg>
+  <p class="src">Fuente: datos ilustrativos basados en órdenes de magnitud de UNWTO / Eurostat (≈2023). · Escalas: <b>scaleSqrt</b> (radio = población), <b>scaleSequential</b> (color = ingresos). Etiquetas filtradas a los países con mayores ingresos para no saturar.</p>
+</div>
+<div class="tip" id="tip"></div>
+
+<script>
+const data=[
+  {pais:"Francia",      code:"FR", llegadas:100, ingresos:69, poblacion:68},
+  {pais:"España",       code:"ES", llegadas:85,  ingresos:92, poblacion:48},
+  {pais:"Italia",       code:"IT", llegadas:57,  ingresos:56, poblacion:59},
+  {pais:"Turquía",      code:"TR", llegadas:55,  ingresos:54, poblacion:85},
+  {pais:"Alemania",     code:"DE", llegadas:35,  ingresos:47, poblacion:84},
+  {pais:"Grecia",       code:"GR", llegadas:33,  ingresos:21, poblacion:10},
+  {pais:"Austria",      code:"AT", llegadas:31,  ingresos:24, poblacion:9},
+  {pais:"Portugal",     code:"PT", llegadas:27,  ingresos:28, poblacion:10},
+  {pais:"Polonia",      code:"PL", llegadas:20,  ingresos:16, poblacion:38},
+  {pais:"Países Bajos", code:"NL", llegadas:20,  ingresos:18, poblacion:18},
+  {pais:"Croacia",      code:"HR", llegadas:18,  ingresos:15, poblacion:4},
+  {pais:"Suiza",        code:"CH", llegadas:12,  ingresos:18, poblacion:9},
+];
+
+const W=860,H=600;
+const margin={top:24,right:120,left:62,bottom:54};
+const iw=W-margin.left-margin.right;
+const ih=H-margin.top-margin.bottom;
+
+const svg=d3.select("#chart");
+const g=svg.append("g").attr("transform",`translate(${margin.left},${margin.top})`);
+
+// --- ESCALAS ---
+const x=d3.scaleLinear().domain([0,110]).range([0,iw]);
+const y=d3.scaleLinear().domain([0,100]).range([ih,0]);
+const r=d3.scaleSqrt().domain([0,d3.max(data,d=>d.poblacion)]).range([4,34]);   // radio
+const color=d3.scaleSequential(d3.interpolateOrRd)                               // color (redundante con Y)
+  .domain([10,d3.max(data,d=>d.ingresos)]);
+
+// --- Gridlines ---
+g.append("g").selectAll("line.h").data(y.ticks(6)).join("line")
+  .attr("class","gridline").attr("x1",0).attr("x2",iw).attr("y1",d=>y(d)).attr("y2",d=>y(d));
+g.append("g").selectAll("line.v").data(x.ticks(6)).join("line")
+  .attr("class","gridline").attr("y1",0).attr("y2",ih).attr("x1",d=>x(d)).attr("x2",d=>x(d));
+
+// --- Ejes ---
+g.append("g").attr("class","axis").attr("transform",`translate(0,${ih})`)
+  .call(d3.axisBottom(x).ticks(6).tickFormat(d=>d+"M"));
+g.append("g").attr("class","axis")
+  .call(d3.axisLeft(y).ticks(6).tickFormat(d=>"€"+d+"k M"));
+
+g.append("text").attr("class","axis-title").attr("x",iw).attr("y",ih+42).attr("text-anchor","end")
+  .text("Llegadas de turistas (millones) →");
+g.append("text").attr("class","axis-title").attr("transform","rotate(-90)").attr("x",0).attr("y",-46)
+  .attr("text-anchor","end").text("Ingresos por turismo (mil M €) →");
+
+const tip=d3.select("#tip");
+
+// --- Círculos ---
+g.selectAll(".dot").data(data).join("circle")
+  .attr("class","dot")
+  .attr("cx",d=>x(d.llegadas)).attr("cy",d=>y(d.ingresos))
+  .attr("fill",d=>color(d.ingresos))
+  .attr("r",0)
+  .on("mousemove",(e,d)=>{
+    tip.style("opacity",1)
+       .style("left",(e.clientX+14)+"px").style("top",(e.clientY-10)+"px")
+       .html(`<b>${d.pais}</b><br>Llegadas: ${d.llegadas} M<br>Ingresos: €${d.ingresos} mil M<br>Población: ${d.poblacion} M<br>Ingreso/turista: ${(d.ingresos/d.llegadas).toFixed(2)}`);
+  })
+  .on("mouseleave",()=>tip.style("opacity",0))
+ .transition().duration(800).delay((d,i)=>i*55)
+  .attr("r",d=>r(d.poblacion));
+
+// --- Etiquetas de texto, FILTRADAS para no saturar (ingresos >= 28) ---
+g.selectAll(".label").data(data.filter(d=>d.ingresos>=28)).join("text")
+  .attr("class","label")
+  .attr("x",d=>x(d.llegadas)+r(d.poblacion)+4)
+  .attr("y",d=>y(d.ingresos)+4)
+  .attr("opacity",0)
+  .text(d=>d.pais)
+ .transition().delay(900).duration(400).attr("opacity",1);
+
+// --- Leyenda de tamaño (población) ---
+const lx=iw+34, ly=20;
+const leg=g.append("g").attr("transform",`translate(${lx},${ly})`);
+leg.append("text").attr("class","legend-t").attr("x",-6).attr("y",-6).text("Población");
+const sizes=[10,40,80];
+let cy=18;
+sizes.forEach(s=>{
+  const rad=r(s);
+  leg.append("circle").attr("cx",rad).attr("cy",cy+ (r(80)-rad))
+     .attr("r",rad).attr("fill","none").attr("stroke","var(--muted)");
+  leg.append("text").attr("x",r(80)*2+8).attr("y",cy+(r(80)-rad)+rad+4)
+     .style("font-size","11px").attr("fill","var(--muted)").text(s+" M");
+  cy += rad*2+10;
+});
+
+// --- Leyenda de color (ingresos, redundante) ---
+const cl=leg.append("g").attr("transform",`translate(0,${cy+18})`);
+cl.append("text").attr("class","legend-t").attr("x",-6).attr("y",-6).text("Ingresos");
+const grad=svg.append("defs").append("linearGradient").attr("id","grad")
+  .attr("x1","0%").attr("y1","100%").attr("x2","0%").attr("y2","0%");
+d3.range(0,1.01,0.1).forEach(t=>{
+  grad.append("stop").attr("offset",(t*100)+"%")
+      .attr("stop-color",color(10+t*(d3.max(data,d=>d.ingresos)-10)));
+});
+cl.append("rect").attr("width",14).attr("height",90).attr("rx",3).attr("fill","url(#grad)");
+cl.append("text").attr("x",20).attr("y",10).style("font-size","11px").attr("fill","var(--muted)").text("€92");
+cl.append("text").attr("x",20).attr("y",90).style("font-size","11px").attr("fill","var(--muted)").text("€10");
+</script>
+</body>
+</html>
